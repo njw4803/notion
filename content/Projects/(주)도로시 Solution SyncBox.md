@@ -6,6 +6,7 @@ notion_section: project
 one_liner: (주)도로시 엔터프라이즈 데이터 플랫폼 SyncBox — AI 어시스턴트·시스템 모니터링·리포트 Embed 서버·데이터 파이프라인
 period_end: null
 period_start: '2026-03-03'
+pin: true
 project_learnings: ''
 project_name: (주)도로시 Solution SyncBox
 role:

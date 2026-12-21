@@ -652,6 +652,10 @@ def project_content_to_blocks(content: str, meta: dict) -> list:
     return build_project_blocks(layout, intro, bullets, detail, learnings, meta)
 
 
+def pin_prop_name() -> str:
+    return os.environ.get("NOTION_PROP_PIN", "").strip() or "고정"
+
+
 def ensure_project_view_sort():
     db_id = projects_db_id()
     if not db_id:
@@ -662,7 +666,16 @@ def ensure_project_view_sort():
         NOTION_VERSION_VIEWS,
         params={"database_id": format_uuid(db_id)},
     ).get("results", [])
-    sorts = [{"property": os.environ.get("NOTION_PROP_PERIOD", "진행 기간"), "direction": "descending"}]
+    # 맨 위 고정(pin: true) 프로젝트가 먼저, 그다음 진행 기간 최신순
+    notion_request(
+        "PATCH",
+        f"/databases/{format_uuid(db_id)}",
+        json={"properties": {pin_prop_name(): {"checkbox": {}}}},
+    )
+    sorts = [
+        {"property": pin_prop_name(), "direction": "descending"},
+        {"property": os.environ.get("NOTION_PROP_PERIOD", "진행 기간"), "direction": "descending"},
+    ]
     for view in views:
         notion_request_version(
             "PATCH",
@@ -671,7 +684,7 @@ def ensure_project_view_sort():
             json={"sorts": sorts},
         )
     if views:
-        print(f"[notion] Projects 뷰 {len(views)}개 — 진행 기간 내림차순 정렬")
+        print(f"[notion] Projects 뷰 {len(views)}개 — 고정 우선 · 진행 기간 내림차순 정렬")
 
 
 def _affiliation_options(meta: dict) -> list[str]:
@@ -736,6 +749,8 @@ def build_project_properties(meta: dict):
 
     skills_prop = os.environ.get("NOTION_PROP_SKILLS", "Skills")
     props[skills_prop] = {"multi_select": [{"name": skill} for skill in skills]}
+
+    props[pin_prop_name()] = {"checkbox": bool(meta.get("pin"))}
 
     learnings_prop = os.environ.get("NOTION_PROP_LEARNINGS", "").strip()
     if learnings_prop and learnings:
