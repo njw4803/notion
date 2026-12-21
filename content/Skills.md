@@ -14,6 +14,7 @@ title: Skills.
 ### DevOps
 
 - Docker
+- Nginx
 - GitHub Actions
 - Prometheus
 
