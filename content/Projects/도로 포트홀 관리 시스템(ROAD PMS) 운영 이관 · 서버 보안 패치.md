@@ -10,6 +10,7 @@ project_learnings: ''
 project_name: 도로 포트홀 관리 시스템(ROAD PMS) 운영 이관 · 서버 보안 패치
 role:
 - Back-End Developer
+- Infra
 skills:
 - Node.js
 - Express

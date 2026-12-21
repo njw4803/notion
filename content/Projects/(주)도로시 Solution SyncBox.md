@@ -10,6 +10,7 @@ project_learnings: ''
 project_name: (주)도로시 Solution SyncBox
 role:
 - Back-End Developer
+- Infra
 skills:
 - Java
 - Spring Boot
