@@ -1019,6 +1019,8 @@ class FeatureRule:
     subject: list[re.Pattern[str]]
     fallback_scopes: set[str]
     repos: set[str]
+    # True 면 내 커밋이 없어도 이력서에 싣는다 (서버 패치처럼 커밋이 남지 않는 작업).
+    always: bool = False
 
 
 @dataclass
@@ -1061,6 +1063,7 @@ def load_feature_catalog(path: Path) -> FeatureCatalog:
                 subject=_patterns(match.get("subject")),
                 fallback_scopes=_lower_set(match.get("fallback_scopes")),
                 repos={str(value).strip() for value in (match.get("repos") or []) if str(value).strip()},
+                always=bool(raw.get("always")),
             )
         )
     if not features:
@@ -1245,7 +1248,7 @@ def update_feature_project(
             counts[feature.id] += 1
         elif not is_ignored_commit(commit, catalog):
             unmatched.append(commit)
-    active = [feature for feature in catalog.features if counts[feature.id] > 0]
+    active = [feature for feature in catalog.features if counts[feature.id] > 0 or feature.always]
 
     if config.md_path.is_file():
         post = frontmatter.load(config.md_path)
@@ -1279,7 +1282,7 @@ def update_feature_project(
         "[notion-update]   기능별 커밋: "
         + " · ".join(f"{feature.id} {counts[feature.id]}" for feature in catalog.features)
     )
-    skipped = [feature.id for feature in catalog.features if counts[feature.id] == 0]
+    skipped = [feature.id for feature in catalog.features if counts[feature.id] == 0 and not feature.always]
     if skipped:
         print(f"[notion-update]   내 커밋이 없어 이력서에서 뺀 기능: {', '.join(skipped)}")
     if unmatched:
@@ -1514,6 +1517,9 @@ def main() -> int:
 
     if updated == 0:
         print(f"[notion-update] 변경 없음 (대상 {len(configs)}개 프로젝트)")
+        # 새 커밋이 없는 주에도 해가 바뀌었으면 제목 · 소개의 연차는 올린다.
+        if not args.dry_run and not args.no_sync and os.environ.get("NOTION_TOKEN"):
+            subprocess.run([sys.executable, str(ROOT / "sync_to_notion.py"), "--career"], cwd=str(ROOT), check=False)
         return 0
 
     print(f"[notion-update] 완료 — {updated}/{len(configs)}개 프로젝트 갱신")

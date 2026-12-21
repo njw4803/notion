@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import time
+from datetime import date
 from pathlib import Path
 
 import frontmatter
@@ -950,12 +951,81 @@ def replace_section_content(resume_id: str, section_title: str, new_blocks: list
             anchor = created["results"][0]["id"]
 
 
+CAREER_YEAR_RE = re.compile(r"\d+\s*년차")
+CAREER_PLACEHOLDER = "{연차}"
+
+
+def career_start_year() -> Optional[int]:
+    """경력 시작 연도 — content/Introduce.md 머리말의 career_start_year (없으면 .env 의 CAREER_START_YEAR)."""
+    value = None
+    intro_path = CONTENT_DIR / "Introduce.md"
+    if intro_path.is_file():
+        value = frontmatter.load(intro_path).metadata.get("career_start_year")
+    value = value or os.environ.get("CAREER_START_YEAR")
+    try:
+        return int(value) if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+def career_year(today: Optional[date] = None) -> Optional[int]:
+    """올해 몇 년차인지. 시작한 해가 1년차이고 해가 바뀔 때마다 1씩 오른다."""
+    start = career_start_year()
+    if not start:
+        return None
+    today = today or date.today()
+    return max(1, today.year - start + 1)
+
+
+def apply_career_year(text: str, year: Optional[int] = None) -> str:
+    """본문의 {연차} 자리를 올해 연차 숫자로 바꾼다 (예: "{연차}년차" → "5년차")."""
+    if CAREER_PLACEHOLDER not in text:
+        return text
+    year = year if year is not None else career_year()
+    if year is None:
+        return text
+    return text.replace(CAREER_PLACEHOLDER, str(year))
+
+
+def sync_career_title() -> bool:
+    """이력서 페이지 제목의 "N년차" 를 올해 연차로 맞춘다. 제목을 바꿨으면 True."""
+    year = career_year()
+    if year is None:
+        return False
+    page = notion_request("GET", f"/pages/{resume_page_id()}")
+    for name, prop in page.get("properties", {}).items():
+        if prop.get("type") != "title":
+            continue
+        current = "".join(item.get("plain_text", "") for item in prop.get("title", []))
+        updated = CAREER_YEAR_RE.sub(f"{year}년차", current)
+        if updated == current:
+            return False
+        notion_request(
+            "PATCH",
+            f"/pages/{resume_page_id()}",
+            json={"properties": {name: {"title": rich_text(updated)}}},
+        )
+        print(f"[notion] 제목 연차 반영 — {current} → {updated}")
+        return True
+    return False
+
+
+def sync_career():
+    """연차만 맞춘다 (새 커밋이 없는 주에도 돈다). 제목이 바뀐 해에만 소개 글도 다시 쓴다."""
+    if career_year() is None:
+        return
+    if sync_career_title():
+        sync_introduce(CONTENT_DIR / "Introduce.md", load_state())
+    else:
+        print(f"[notion] 연차 그대로 ({career_year()}년차)")
+
+
 def sync_introduce(path: Path, state: dict):
     post = frontmatter.load(path)
     if post.metadata.get("notion_section") != "introduce":
         return
     blocks = []
-    for line in post.content.splitlines():
+    for line in apply_career_year(post.content).splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("<!--"):
             continue
@@ -1239,6 +1309,7 @@ def sync_all():
         elif section in handlers:
             handlers[section](path, state)
 
+    sync_career_title()
     save_state(state)
     print("[notion] 동기화 완료.")
 
@@ -1247,8 +1318,12 @@ def main():
     parser = argparse.ArgumentParser(description="Notion 경력기술서 동기화")
     parser.add_argument("--discover", action="store_true", help="Projects DB ID 찾기")
     parser.add_argument("--import", dest="import_projects", action="store_true", help="Notion Projects → MD 가져오기")
+    parser.add_argument("--career", action="store_true", help="제목·소개의 연차(N년차)만 올해에 맞추기")
     args = parser.parse_args()
     load_env()
+    if args.career:
+        sync_career()
+        return
     if args.discover:
         discover_databases()
         return
